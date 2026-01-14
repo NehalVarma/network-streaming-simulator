@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Streaming Quality Monitor</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+            padding: 20px;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .header p {
+            font-size: 1.2em;
+            opacity: 0.9;
+        }
+
+        .status-bar {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .status-item {
+            text-align: center;
+            padding: 10px 20px;
+        }
+
+        .status-label {
+            font-size: 0.9em;
+            color: #666;
+            margin-bottom: 5px;
+        }
+
+        .status-value {
+            font-size: 2em;
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .status-value.good { color: #10b981; }
+        .status-value.warning { color: #f59e0b; }
+        .status-value.bad { color: #ef4444; }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .metric-card {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        .metric-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .metric-title {
+            font-size: 1.1em;
+            font-weight: 600;
+            color: #333;
+        }
+
+        .metric-icon {
+            font-size: 1.5em;
+        }
+
+        .metric-value {
+            font-size: 2.5em;
+            font-weight: bold;
+            color: #667eea;
+            margin-bottom: 10px;
+        }
+
+        .metric-subtitle {
+            font-size: 0.9em;
+            color: #666;
+        }
+
+        .chart-container {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+
+        .chart-title {
+            font-size: 1.2em;
+            font-weight: 600;
+            margin-bottom: 15px;
+            color: #333;
+        }
+
+        canvas {
+            max-height: 300px;
+        }
+
+        .connection-status {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-weight: 600;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .connection-status.connected {
+            background: #10b981;
+            color: white;
+        }
+
+        .connection-status.disconnected {
+            background: #ef4444;
+            color: white;
+        }
+
+        .events-log {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .event-item {
+            padding: 10px;
+            border-left: 3px solid #667eea;
+            margin-bottom: 10px;
+            background: #f9fafb;
+            border-radius: 5px;
+        }
+
+        .event-time {
+            font-size: 0.8em;
+            color: #666;
+        }
+
+        .event-message {
+            margin-top: 5px;
+            color: #333;
+        }
+
+        .quality-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+
+        .quality-excellent { background: #10b981; }
+        .quality-good { background: #3b82f6; }
+        .quality-fair { background: #f59e0b; }
+        .quality-poor { background: #ef4444; }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .live-indicator {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            background: #ef4444;
+            border-radius: 50%;
+            margin-left: 5px;
+            animation: pulse 2s infinite;
+        }
+
+        .footer {
+            text-align: center;
+            color: white;
+            margin-top: 30px;
+            opacity: 0.8;
+        }
+    </style>
+</head>
+<body>
+    <div class="connection-status disconnected" id="connectionStatus">
+        ⚫ Disconnected
+    </div>
+
+    <div class="container">
+        <div class="header">
+            <h1>📺 Video Streaming Quality Monitor<span class="live-indicator"></span></h1>
+            <p>Real-time Network-Aware Streaming Analysis</p>
+        </div>
+
+        <!-- Status Bar -->
+        <div class="status-bar">
+            <div class="status-item">
+                <div class="status-label">Protocol</div>
+                <div class="status-value" id="protocol">-</div>
+            </div>
+            <div class="status-item">
+                <div class="status-label">Duration</div>
+                <div class="status-value" id="duration">0s</div>
+            </div>
+            <div class="status-item">
+                <div class="status-label">Quality Score</div>
+                <div class="status-value" id="qualityScore">-</div>
+            </div>
+            <div class="status-item">
+                <div class="status-label">Status</div>
+                <div class="status-value good" id="streamStatus">Waiting</div>
+            </div>
+        </div>
+
+        <!-- Metrics Grid -->
+        <div class="metrics-grid">
+            <div class="metric-card">
+                <div class="metric-header">
+                    <span class="metric-title">Frames Received</span>
+                    <span class="metric-icon">🎬</span>
+                </div>
+                <div class="metric-value" id="framesReceived">0</div>
+                <div class="metric-subtitle">
+                    Dropped: <strong id="framesDropped">0</strong> 
+                    (<strong id="dropRate">0%</strong>)
+                </div>
+            </div>
+
+            <div class="metric-card">
+                <div class="metric-header">
+                    <span class="metric-title">Rebuffering</span>
+                    <span class="metric-icon">⏸️</span>
+                </div>
+                <div class="metric-value" id="rebufferCount">0</div>
+                <div class="metric-subtitle">
+                    Total: <strong id="rebufferTime">0s</strong>
+                    (<strong id="rebufferRatio">0%</strong>)
+                </div>
+            </div>
+
+            <div class="metric-card">
+                <div class="metric-header">
+                    <span class="metric-title">Bitrate</span>
+                    <span class="metric-icon">📡</span>
+                </div>
+                <div class="metric-value" id="bitrate">0</div>
+                <div class="metric-subtitle">
+                    kbps (Avg: <strong id="avgBitrate">0</strong> kbps)
+                </div>
+            </div>
+
+            <div class="metric-card">
+                <div class="metric-header">
+                    <span class="metric-title">Data Received</span>
+                    <span class="metric-icon">💾</span>
+                </div>
+                <div class="metric-value" id="dataReceived">0</div>
+                <div class="metric-subtitle">MB</div>
+            </div>
+        </div>
+
+        <!-- Charts -->
+        <div class="chart-container">
+            <div class="chart-title">📊 Frame Rate & Quality Over Time</div>
+            <canvas id="frameChart"></canvas>
+        </div>
+
+        <div class="chart-container">
+            <div class="chart-title">📈 Bitrate & Throughput</div>
+            <canvas id="bitrateChart"></canvas>
+        </div>
+
+        <!-- Events Log -->
+        <div class="chart-container">
+            <div class="chart-title">📝 Event Log</div>
+            <div class="events-log" id="eventsLog">
+                <div class="event-item">
+                    <div class="event-time">Waiting for stream...</div>
+                    <div class="event-message">Dashboard ready. Start streaming to see live metrics.</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer">
+            <p>Network-Aware Video Streaming Simulator | Real-time Quality Analysis</p>
+            <p style="margin-top: 10px; font-size: 0.9em;">
+                Built with Python, FFmpeg & WebSockets
+            </p>
+        </div>
+    </div>
+
+    <script>
+        // WebSocket connection
+        let ws;
+        let reconnectInterval;
+
+        // Data storage
+        let frameData = {
+            labels: [],
+            received: [],
+            dropped: []
+        };
+
+        let bitrateData = {
+            labels: [],
+            bitrate: [],
+            throughput: []
+        };
+
+        const MAX_DATA_POINTS = 60;
+
+        // Initialize charts
+        const frameChart = new Chart(document.getElementById('frameChart'), {
+            type: 'line',
+            data: {
+                labels: frameData.labels,
+                datasets: [
+                    {
+                        label: 'Frames Received',
+                        data: frameData.received,
+                        borderColor: '#10b981',
+                        backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                        tension: 0.4
+                    },
+                    {
+                        label: 'Frames Dropped',
+                        data: frameData.dropped,
+                        borderColor: '#ef4444',
+                        backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                        tension: 0.4
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top'
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true
+                    }
+                }
+            }
+        });
+
+        const bitrateChart = new Chart(document.getElementById('bitrateChart'), {
+            type: 'line',
+            data: {
+                labels: bitrateData.labels,
+                datasets: [
+                    {
+                        label: 'Bitrate (kbps)',
+                        data: bitrateData.bitrate,
+                        borderColor: '#667eea',
+                        backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                        tension: 0.4,
+                        yAxisID: 'y'
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top'
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        position: 'left',
+                        title: {
+                            display: true,
+                            text: 'Bitrate (kbps)'
+                        }
+                    }
+                }
+            }
+        });
+
+        // Connect to WebSocket
+        function connect() {
+            ws = new WebSocket('ws://localhost:8767');
+
+            ws.onopen = () => {
+                console.log('Connected to metrics server');
+                document.getElementById('connectionStatus').className = 'connection-status connected';
+                document.getElementById('connectionStatus').innerHTML = '🟢 Connected';
+                addEvent('System', 'Connected to streaming server');
+                clearInterval(reconnectInterval);
+            };
+
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                updateDashboard(data);
+            };
+
+            ws.onclose = () => {
+                console.log('Disconnected from metrics server');
+                document.getElementById('connectionStatus').className = 'connection-status disconnected';
+                document.getElementById('connectionStatus').innerHTML = '⚫ Disconnected';
+                addEvent('System', 'Disconnected from server');
+                
+                // Attempt reconnection
+                reconnectInterval = setInterval(() => {
+                    console.log('Attempting to reconnect...');
+                    connect();
+                }, 3000);
+            };
+
+            ws.onerror = (error) => {
+                console.error('WebSocket error:', error);
+            };
+        }
+
+        // Update dashboard with new data
+        function updateDashboard(data) {
+            // Update status bar
+            document.getElementById('protocol').textContent = data.protocol?.toUpperCase() || '-';
+            document.getElementById('duration').textContent = data.duration_seconds?.toFixed(1) + 's' || '0s';
+            
+            // Calculate quality score
+            const score = calculateQualityScore(data);
+            const scoreElem = document.getElementById('qualityScore');
+            scoreElem.textContent = score.toFixed(0);
+            scoreElem.className = 'status-value ' + getQualityClass(score);
+
+            // Update stream status
+            const statusElem = document.getElementById('streamStatus');
+            if (data.frames_received > 0) {
+                statusElem.textContent = 'Streaming';
+                statusElem.className = 'status-value good';
+            }
+
+            // Update metrics cards
+            document.getElementById('framesReceived').textContent = data.frames_received || 0;
+            document.getElementById('framesDropped').textContent = data.frames_dropped || 0;
+            document.getElementById('dropRate').textContent = (data.frame_drop_rate || 0).toFixed(2) + '%';
+
+            document.getElementById('rebufferCount').textContent = data.rebuffer_count || 0;
+            document.getElementById('rebufferTime').textContent = (data.total_buffering_time || 0).toFixed(1) + 's';
+            document.getElementById('rebufferRatio').textContent = (data.rebuffer_ratio || 0).toFixed(2) + '%';
+
+            document.getElementById('bitrate').textContent = (data.avg_bitrate || 0).toFixed(0);
+            document.getElementById('avgBitrate').textContent = (data.avg_bitrate || 0).toFixed(0);
+
+            const dataMB = ((data.bytes_received || 0) / 1024 / 1024).toFixed(2);
+            document.getElementById('dataReceived').textContent = dataMB;
+
+            // Update charts
+            updateCharts(data);
+
+            // Process events
+            if (data.events && data.events.length > 0) {
+                const lastEvent = data.events[data.events.length - 1];
+                if (lastEvent.type === 'rebuffer_start') {
+                    addEvent('Rebuffering', 'Playback paused to buffer');
+                } else if (lastEvent.type === 'frames_dropped') {
+                    addEvent('Quality', `${lastEvent.data.count} frames dropped`);
+                }
+            }
+        }
+
+        // Update chart data
+        function updateCharts(data) {
+            const now = new Date().toLocaleTimeString();
+
+            // Frame chart
+            frameData.labels.push(now);
+            frameData.received.push(data.frames_received || 0);
+            frameData.dropped.push(data.frames_dropped || 0);
+
+            if (frameData.labels.length > MAX_DATA_POINTS) {
+                frameData.labels.shift();
+                frameData.received.shift();
+                frameData.dropped.shift();
+            }
+
+            frameChart.update('none');
+
+            // Bitrate chart
+            bitrateData.labels.push(now);
+            bitrateData.bitrate.push(data.avg_bitrate || 0);
+
+            if (bitrateData.labels.length > MAX_DATA_POINTS) {
+                bitrateData.labels.shift();
+                bitrateData.bitrate.shift();
+            }
+
+            bitrateChart.update('none');
+        }
+
+        // Calculate quality score
+        function calculateQualityScore(data) {
+            let score = 100;
+            score -= (data.frame_drop_rate || 0) * 2;
+            score -= (data.rebuffer_count || 0) * 5;
+            score -= (data.rebuffer_ratio || 0);
+            return Math.max(0, Math.min(100, score));
+        }
+
+        // Get quality class
+        function getQualityClass(score) {
+            if (score >= 90) return 'good';
+            if (score >= 70) return 'warning';
+            return 'bad';
+        }
+
+        // Add event to log
+        function addEvent(type, message) {
+            const log = document.getElementById('eventsLog');
+            const event = document.createElement('div');
+            event.className = 'event-item';
+            event.innerHTML = `
+                <div class="event-time">${new Date().toLocaleTimeString()}</div>
+                <div class="event-message"><strong>${type}:</strong> ${message}</div>
+            `;
+            log.insertBefore(event, log.firstChild);
+
+            // Keep only last 20 events
+            while (log.children.length > 20) {
+                log.removeChild(log.lastChild);
+            }
+        }
+
+        // Initialize connection
+        connect();
+
+        // Simulated data for demo (remove when using real WebSocket)
+        let demoMode = false;
+        if (demoMode) {
+            setInterval(() => {
+                const demoData = {
+                    protocol: 'rtp',
+                    duration_seconds: Math.random() * 100,
+                    frames_received: Math.floor(Math.random() * 1000),
+                    frames_dropped: Math.floor(Math.random() * 50),
+                    frame_drop_rate: Math.random() * 10,
+                    rebuffer_count: Math.floor(Math.random() * 3),
+                    total_buffering_time: Math.random() * 5,
+                    rebuffer_ratio: Math.random() * 10,
+                    avg_bitrate: 1500 + Math.random() * 500,
+                    bytes_received: Math.random() * 10000000,
+                    events: []
+                };
+                updateDashboard(demoData);
+            }, 1000);
+        }
+    </script>
+</body>
+</html>
